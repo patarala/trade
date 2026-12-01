@@ -5,8 +5,10 @@ import { pending, RegimexController } from "./regimexController";
 import { RegimexResult } from "./RegimexResult";
 import { RegimexHistory } from "./RegimexHistory";
 import { analysisLink } from "./regimexLink";
+import { RegimexSubmissions } from "./regimexSubmissions";
 
 type Props = {
+  ownerId: number;
   simulationId: number;
   runId: number;
   token: string;
@@ -14,11 +16,12 @@ type Props = {
   requestedInstrumentId?: string | null;
 };
 
-export function RegimexAnalysis({ simulationId, runId, token, requestedAnalysisId, requestedInstrumentId }: Props) {
+export function RegimexAnalysis({ ownerId, simulationId, runId, token, requestedAnalysisId, requestedInstrumentId }: Props) {
   const api = useMemo(() => new RegimexApi(simulationId, runId, token),
     [simulationId, runId, token]);
-  const controller = useMemo(() => new RegimexController(api, undefined, undefined, requestedAnalysisId),
-    [api, requestedAnalysisId]);
+  const submissions = useMemo(() => new RegimexSubmissions(ownerId, simulationId, runId), [ownerId, simulationId, runId]);
+  const controller = useMemo(() => new RegimexController(api, undefined, undefined, requestedAnalysisId, submissions),
+    [api, requestedAnalysisId, submissions]);
   const [choice, setChoice] = useState<{ analysisId: string; instrumentId: string } | null>(null);
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   useEffect(() => {
@@ -38,7 +41,7 @@ export function RegimexAnalysis({ simulationId, runId, token, requestedAnalysisI
     }
   }, [requestedAnalysisId, analysis, simulationId, runId, verifiedInstrumentId]);
 
-  if (!requestedAnalysisId && !view.exportAvailable
+  if (!requestedAnalysisId && !view.exportAvailable && !view.confirmationRequired
     && (view.status?.enabled === false || (!view.status && !view.error))) return null;
   const panelTitle = view.status?.enabled === false && !requestedAnalysisId ? "Данные запуска" : "Анализ Regimex";
   const active = pending(analysis);
@@ -74,6 +77,8 @@ export function RegimexAnalysis({ simulationId, runId, token, requestedAnalysisI
     {view.status && !view.status.eligible && <p className="panel-note">{view.status.reason ?? "Этот запуск недоступен для анализа."}</p>}
     {analysis?.failure && <p className="form-error" role="alert">{analysisMessage(analysis.failure.code, analysis.failure.message)}</p>}
     {view.error && <p className="form-error" role="alert">{view.error}</p>}
+    {view.confirmationRequired && !view.error && <p className="panel-note">Подтверждение запуска не получено. Повторите исходный запрос.</p>}
+    {(view.submitting || view.confirmationRequired) && submissions.memoryOnly && <p className="panel-note">Хранилище вкладки недоступно. Дождитесь ответа или повторите запрос до перезагрузки страницы.</p>}
     {view.downloadError && <p className="form-error" role="alert">{view.downloadError}</p>}
     {reportUnavailable && <p className="panel-note">HTML-отчёт для этого анализа не сохранён.</p>}
     {view.pollingPaused && active && !view.error && <p className="panel-note">Автообновление приостановлено. Проверьте состояние вручную.</p>}
@@ -98,7 +103,8 @@ export function RegimexAnalysis({ simulationId, runId, token, requestedAnalysisI
         disabled={view.downloading !== null} onClick={() => { void controller.download("report"); }} type="button">
         {view.downloading === "report" ? "Скачиваем…" : "Скачать отчёт"}
       </button>}
-      {!view.confirmationRequired && (active || view.error || view.pollingPaused) && <button className="secondary-button"
+      {(!view.confirmationRequired || !view.status?.enabled || !view.status.eligible)
+        && (active || view.error || view.pollingPaused || view.confirmationRequired) && <button className="secondary-button"
         disabled={busy} onClick={() => { void controller.refresh(); }} type="button">
         {view.loading ? "Проверяем…" : "Проверить состояние"}
       </button>}

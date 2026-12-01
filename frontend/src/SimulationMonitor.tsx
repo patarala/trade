@@ -19,6 +19,7 @@ const orderStatuses = {
 };
 
 type MonitorProps = {
+  ownerId: number;
   token: string;
   instruments: Instrument[];
   simulation: Simulation;
@@ -28,7 +29,7 @@ type MonitorProps = {
   onRunChanged: (run: SimulationRun) => void;
 };
 
-export function SimulationMonitor({ token, instruments, simulation, run, analysisLink, onBack, onRunChanged }: MonitorProps) {
+export function SimulationMonitor({ ownerId, token, instruments, simulation, run, analysisLink, onBack, onRunChanged }: MonitorProps) {
   const [instrumentId, setInstrumentId] = useState(run.instrument_ids[0]);
   const [stopping, setStopping] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -117,7 +118,7 @@ export function SimulationMonitor({ token, instruments, simulation, run, analysi
         </section>
       </> : !error && <p className="muted" role="status">Загрузка результатов…</p>}
 
-      <RegimexAnalysis key={`${run.id}:${status}`} simulationId={simulation.id} runId={run.id} token={token}
+      <RegimexAnalysis key={`${run.id}:${status}`} ownerId={ownerId} simulationId={simulation.id} runId={run.id} token={token}
         requestedAnalysisId={analysisLink?.analysisId} requestedInstrumentId={analysisLink?.instrumentId} />
 
       <section className="panel">

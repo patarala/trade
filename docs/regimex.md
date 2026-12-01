@@ -57,7 +57,7 @@ points.
 | Regimex storage is full | Ask the administrator to free space or raise the quota for the account or connection. |
 | Regimex has no active model | Ask the Regimex administrator to publish a saved model, then retry the analysis. |
 | The connection is disabled or Regimex rejected its credentials | Ask the Trade administrator to check the connection, then retry. |
-| The response to a launch request was lost | Click **Повторить запрос запуска**. Trade repeats the same request so Regimex can return the job it accepted. |
+| The response to a launch request was lost | Click **Повторить запрос запуска**. Reopening the run in the same tab restores your account's unconfirmed request. Trade sends it again when you click. If tab storage is unavailable, retry before reloading the page. |
 | Status updates paused | Click **Проверить состояние** to resume polling. |
 | The analysis finished without an HTML report | View its classification in Trade. The result and the run export remain available. |
 | The job finished but its charts did not load | Click **Повторить загрузку** to reload the preview. The saved report can still be downloaded when available. |

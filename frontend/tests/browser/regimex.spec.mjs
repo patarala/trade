@@ -234,6 +234,44 @@ test("historical retry keeps its link until the exact submission is acknowledged
   expect(peer.errors).toEqual([]);
 });
 
+for (const parent of [null, olderId]) {
+  test(`reloading the ordinary monitor recovers the original ${parent ? "retry" : "launch"} after a lost response`, async ({ page }) => {
+    await installPeer(page);
+    const submissions = [], statusReads = [];
+    const failed = id => ({ ...analysis(id), state: "failed", result_available: false, report_available: false,
+      failure: { code: "source_failure", message: "Unavailable", retryable: true } });
+    await page.route("**/regimex?*", route => {
+      const selected = new URL(route.request().url()).searchParams.get("analysis_id");
+      statusReads.push(selected);
+      const unrelatedId = "00000000-0000-4000-8000-000000000099";
+      const latest = submissions.length > 1 ? analysis(analysisId)
+        : submissions.length ? analysis(unrelatedId) : parent && failed(parent);
+      return route.fulfill({ json: { enabled: true, eligible: true, reason: null, analysis: selected ? failed(selected) : latest } });
+    });
+    await page.route("**/regimex/analyses?*", route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      submissions.push(route.request().postDataJSON());
+      if (submissions.length === 1) return route.abort("failed");
+      return route.fulfill({ json: analysis(analysisId) });
+    });
+    await page.goto("/tests/browser/index.html");
+    await page.getByRole("button", { name: parent ? "Повторить анализ" : "Анализировать", exact: true }).click();
+    const resume = page.getByRole("button", { name: "Повторить запрос запуска" });
+    await expect(resume).toBeEnabled();
+    await page.reload();
+    await expect(resume).toBeEnabled();
+    expect(statusReads.at(-1)).toBe(parent);
+    const body = parent ? { retry_of: parent } : {};
+    expect(submissions).toEqual([body]);
+    await resume.click();
+    await expect(page.getByRole("button", { name: "Скачать отчёт" })).toBeVisible();
+    expect(submissions).toEqual([body, body]);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Скачать отчёт" })).toBeVisible();
+    await expect(resume).toHaveCount(0);
+  });
+}
+
 test("an older analysis opens inside the monitor when only one upstream read is available", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("exchange-simulator-token", "browser-fixture-token"));
   const scopedReads = [];

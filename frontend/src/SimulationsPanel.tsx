@@ -9,7 +9,8 @@ import type { AnalysisLink } from "./regimexLink";
 import { useRequest } from "./useRequest";
 
 
-export function SimulationsPanel({ token, instruments, onOpenExperiments }: {
+export function SimulationsPanel({ ownerId, token, instruments, onOpenExperiments }: {
+  ownerId: number;
   token: string;
   instruments: Instrument[];
   onOpenExperiments: () => void;
@@ -103,10 +104,10 @@ export function SimulationsPanel({ token, instruments, onOpenExperiments }: {
   </section>;
 
   if (destination.link) return <LinkedAnalysis key={`${destination.link.simulationId}:${destination.link.runId}`}
-    link={destination.link} token={token} instruments={instruments} back={backToExperiments} updateRun={updateRun} />;
+    link={destination.link} ownerId={ownerId} token={token} instruments={instruments} back={backToExperiments} updateRun={updateRun} />;
 
   if (monitoring) return (
-    <SimulationMonitor key={monitoring.run.id} token={token} instruments={instruments}
+    <SimulationMonitor key={monitoring.run.id} ownerId={ownerId} token={token} instruments={instruments}
       simulation={monitoring.simulation} run={monitoring.run}
       onBack={() => { setMonitoring(null); refreshList(); }} onRunChanged={updateRun} />
   );
@@ -171,8 +172,8 @@ export function SimulationsPanel({ token, instruments, onOpenExperiments }: {
   );
 }
 
-function LinkedAnalysis({ link, token, instruments, back, updateRun }: {
-  link: AnalysisLink; token: string; instruments: Instrument[]; back: () => void;
+function LinkedAnalysis({ link, ownerId, token, instruments, back, updateRun }: {
+  link: AnalysisLink; ownerId: number; token: string; instruments: Instrument[]; back: () => void;
   updateRun: (run: SimulationRun) => void;
 }) {
   const { simulationId, runId } = link;
@@ -187,7 +188,7 @@ function LinkedAnalysis({ link, token, instruments, back, updateRun }: {
     return { simulation, run };
   }, [simulationId, runId, token]);
   const { data, error, refresh } = useRequest(load);
-  if (data) return <SimulationMonitor token={token} instruments={instruments}
+  if (data) return <SimulationMonitor ownerId={ownerId} token={token} instruments={instruments}
     simulation={data.simulation} run={data.run} analysisLink={link} onBack={back} onRunChanged={updateRun} />;
   return <section className="panel" aria-label="Ссылка на анализ">
     {error ? <p className="form-error" role="alert">Не удалось открыть анализ: {error}</p>

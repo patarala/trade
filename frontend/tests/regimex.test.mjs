@@ -22,6 +22,8 @@ await writeFile(join(directory, "regimexController.mjs"),
   (await moduleSource("regimexController")).replaceAll('"./regimexApi"', '"./regimexApi.mjs"'));
 const { RegimexApi, RegimexRequestError } = await import(pathToFileURL(join(directory, "regimexApi.mjs")));
 const { RegimexController } = await import(pathToFileURL(join(directory, "regimexController.mjs")));
+await writeFile(join(directory, "regimexSubmissions.mjs"), await moduleSource("regimexSubmissions"));
+const { RegimexSubmissions } = await import(pathToFileURL(join(directory, "regimexSubmissions.mjs")));
 
 const firstId = "00000000-0000-4000-8000-000000000001";
 const secondId = "00000000-0000-4000-8000-000000000002";
@@ -40,7 +42,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function panel(overrides = {}, analysisId = null) {
+function panel(overrides = {}, analysisId = null, submissions) {
   const timers = [];
   const downloads = [];
   const client = {
@@ -55,7 +57,7 @@ function panel(overrides = {}, analysisId = null) {
       const timer = { callback, delay, cancelled: false };
       timers.push(timer);
       return () => { timer.cancelled = true; };
-    }, analysisId);
+    }, analysisId, submissions);
   const next = () => timers.find((timer) => !timer.cancelled);
   return {
     controller, downloads, timers, next,
@@ -227,6 +229,38 @@ test("a lost initial acknowledgement can be recovered with the same submission",
   assert.equal(p.controller.getSnapshot().error, "");
   assert.ok(p.next());
   p.controller.stop();
+});
+
+test("disabled tab storage preserves an unanswered launch for the same owner and run in memory", async () => {
+  const store = () => new RegimexSubmissions(4, 3, 7);
+  const posted = [];
+  const client = {
+    status: async (_signal, id) => status(id ? info("failed", id) : null),
+    submit: async parent => {
+      posted.push(parent);
+      if (posted.length === 1) throw new Error("Lost acknowledgement");
+      return info("queued", secondId);
+    },
+  };
+  const first = panel(client, null, store());
+  first.controller.start();
+  await settled();
+  await first.controller.submit();
+  assert.equal(store().memoryOnly, true);
+  first.controller.stop();
+  for (const [owner, simulation, run] of [[5, 3, 7], [4, 8, 7], [4, 3, 8]]) {
+    assert.equal(new RegimexSubmissions(owner, simulation, run).find(null), undefined);
+  }
+  assert.equal(store().find(firstId), undefined);
+  const reopened = panel(client, null, store());
+  reopened.controller.start();
+  await settled();
+  assert.equal(reopened.controller.getSnapshot().confirmationRequired, true);
+  assert.deepEqual(posted, [null]);
+  await reopened.controller.submit();
+  assert.deepEqual(posted, [null, null]);
+  assert.equal(store().find(null), undefined);
+  reopened.controller.stop();
 });
 
 test("a rejected historical retry stays selected; an uncertain retry resolves only by its own key", async () => {

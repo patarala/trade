@@ -1,6 +1,7 @@
 import { RegimexRequestError, saveDownload } from "./regimexApi";
 import type { Analysis, DownloadKind, RegimexApi, RegimexStatus } from "./regimexApi";
 import type { AnalysisPreview } from "./regimexResult";
+import type { RegimexSubmissions } from "./regimexSubmissions";
 
 type Client = Pick<RegimexApi, "status" | "poll" | "submit" | "download" | "preview">;
 type Schedule = (callback: () => void, milliseconds: number) => () => void;
@@ -64,12 +65,18 @@ export class RegimexController {
   private generation = 0;
   private pollCount = 0;
   private selectedAnalysisId: string | null;
+  private readonly requestedId: string | null;
+  private readonly submissions?: RegimexSubmissions;
+  private retryParent: string | null | undefined;
 
-  constructor(client: Client, saveFile = saveDownload, schedulePoll = schedule, analysisId: string | null = null) {
+  constructor(client: Client, saveFile = saveDownload, schedulePoll = schedule,
+    analysisId: string | null = null, submissions?: RegimexSubmissions) {
     this.client = client;
     this.saveFile = saveFile;
     this.schedule = schedulePoll;
     this.selectedAnalysisId = analysisId;
+    this.requestedId = analysisId;
+    this.submissions = submissions;
   }
 
   getSnapshot = (): AnalysisPanelState => this.state;
@@ -127,6 +134,12 @@ export class RegimexController {
     if (this.active) return;
     this.active = true;
     this.lifetime = new AbortController();
+    const saved = this.submissions?.find(this.requestedId);
+    if (saved !== undefined) {
+      this.retryParent = saved;
+      this.selectedAnalysisId = saved;
+      this.setStatus(null, { confirmationRequired: true });
+    }
     this.update({ submitting: false, downloading: null, previewLoading: false });
     void this.refresh();
   }
@@ -154,20 +167,32 @@ export class RegimexController {
     };
   }
 
+  private clearSubmission() {
+    if (this.retryParent !== undefined) this.submissions?.confirm(this.retryParent);
+    this.retryParent = undefined;
+  }
+
   async refresh() {
     // While a POST is unconfirmed only replaying its key can identify the accepted job.
-    if (!this.active || this.state.submitting || this.state.confirmationRequired) return;
+    if (!this.active || this.state.submitting || (this.state.confirmationRequired
+      && this.state.status?.enabled && this.state.status.eligible)) return;
     this.pollCount = 0;
     const request = this.beginRequest();
     this.update({ loading: true, error: "", pollingPaused: false });
     try {
       const status = await this.client.status(request.signal, this.selectedAnalysisId);
       if (!request.current()) return;
-      if (status.analysis) this.selectedAnalysisId = status.analysis.analysis_id;
-      this.setStatus(status, { loading: false });
+      // The overview may now contain another client's attempt. It cannot acknowledge an initial POST.
+      const selected = this.retryParent === null ? { ...status, analysis: null } : status;
+      if (selected.analysis) this.selectedAnalysisId = selected.analysis.analysis_id;
+      this.setStatus(selected, { loading: false });
       this.pollLater();
     } catch (cause) {
       if (!request.current()) return;
+      if (this.retryParent !== undefined && cause instanceof RegimexRequestError && cause.status === 404) {
+        this.clearSubmission();
+        this.selectedAnalysisId = this.requestedId;
+      }
       this.statusFailed(cause);
     }
   }
@@ -177,7 +202,7 @@ export class RegimexController {
     if (resourceUnavailable(cause)) {
       this.lifetime.abort();
       this.lifetime = new AbortController();
-      this.setStatus(null, { ...patch, submitting: false, downloading: null, confirmationRequired: false });
+      this.setStatus(null, { ...patch, submitting: false, downloading: null, confirmationRequired: this.retryParent !== undefined });
     } else {
       this.update({ ...patch, exportAvailable: this.state.exportAvailable
         || (cause instanceof RegimexRequestError && cause.exportAvailable) });
@@ -218,11 +243,15 @@ export class RegimexController {
       || this.state.submitting || pending(status.analysis)
       || status.analysis?.state === "succeeded") return;
     const request = this.beginRequest();
-    const retryOf = status.analysis?.analysis_id ?? null;
+    const retryOf = this.retryParent === undefined ? status.analysis?.analysis_id ?? null : this.retryParent;
+    const wasUnconfirmed = this.state.confirmationRequired;
+    this.retryParent = retryOf;
+    this.submissions?.remember(retryOf);
     this.update({ submitting: true, error: "", pollingPaused: false });
     try {
       const analysis = await this.client.submit(retryOf, request.signal);
       if (!request.current()) return;
+      this.clearSubmission();
       this.pollCount = 0;
       this.selectedAnalysisId = analysis.analysis_id;
       this.setStatus({ ...status, analysis }, { submitting: false, confirmationRequired: false });
@@ -230,6 +259,7 @@ export class RegimexController {
     } catch (cause) {
       if (!request.current()) return;
       if (resourceUnavailable(cause)) {
+        if (!wasUnconfirmed || (cause instanceof RegimexRequestError && cause.status !== 401)) this.clearSubmission();
         this.statusFailed(cause);
         return;
       }
@@ -237,8 +267,9 @@ export class RegimexController {
       // only a successful replay can identify the accepted attempt.
       const rejected = cause instanceof RegimexRequestError
         && cause.code !== null && submitRefusals.has(cause.code);
-      const uncertain = this.state.confirmationRequired || !(cause instanceof RegimexRequestError)
+      const uncertain = wasUnconfirmed || !(cause instanceof RegimexRequestError)
         || (cause.status >= 500 && !rejected);
+      if (!uncertain) this.clearSubmission();
       this.update({ submitting: false, confirmationRequired: uncertain, error: uncertain
         ? `${message(cause)} Подтверждение запуска не получено.` : message(cause) });
     }

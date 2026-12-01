@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -18,6 +19,7 @@ from backend.app.integrations.regimex.bindings import VerifiedExports
 from backend.app.integrations.regimex.delivery import Delivery
 from backend.app.integrations.regimex.errors import GatewayError
 from backend.app.integrations.regimex.export import build_export
+from backend.app.integrations.regimex.json import json_bytes
 from backend.app.main import app
 from backend.app.models import User
 from backend.tests import test_simulation_execution as execution_fixture
@@ -80,6 +82,8 @@ class AnalysisPeer:
         self.calls, self.identities = [], []
         self.snapshot_override = {}
         self.result_override = {}
+        self.runtime = {"device": "cpu", "threads": 1, "max_batch_size": 16,
+                        "model_cache_budget_bytes": 536870912}
         self.history_override = {}
         self.failure = None
 
@@ -123,7 +127,7 @@ class AnalysisPeer:
                 "model": {
                     "model_version_id": "model-1",
                     "bundle_sha256": "a" * 64,
-                    "inference_policy_sha256": "b" * 64,
+                    "inference_policy_sha256": hashlib.sha256(json_bytes(self.runtime) + b"\n").hexdigest(),
                 },
             },
         }
@@ -147,6 +151,7 @@ class AnalysisPeer:
             "time_grid": self.export["time_grid"],
             "instruments": self.export["instruments"],
             "model": self.analyses[identifier]["job"]["model"],
+            "inference_runtime": self.runtime,
             "class_names": ["sideways", "growth", "decline"],
             "sequences": [
                 {
@@ -553,6 +558,8 @@ class RegimexGatewayTests(unittest.TestCase):
             {"source": {"run_id": "another-run"}},
             {"sequences": []},
             {"class_names": ["growth", "sideways", "decline"]},
+            {"inference_runtime": {**self.peer.runtime, "threads": 2}},
+            {"inference_runtime": None},
         ):
             self.peer.result_override = replacement
             with self.subTest(fields=list(replacement)):

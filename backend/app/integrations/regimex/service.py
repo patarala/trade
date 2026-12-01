@@ -254,6 +254,11 @@ class AnalysisGateway:
             )
         )
         self._result_grid(result)
+        runtime = result.get("inference_runtime")
+        _require(isinstance(runtime, dict))
+        # Regimex hashes inference policies with a trailing newline; export digests omit it.
+        policy_sha256 = hashlib.sha256(json_bytes(runtime) + b"\n").hexdigest()
+        _require(policy_sha256 == analysis["job"]["model"]["inference_policy_sha256"])
         return delivery
 
     def result(self, analysis_id: str) -> dict:

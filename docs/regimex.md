@@ -154,7 +154,8 @@ request and verify every returned snapshot digest against the local export,
 whose identity can be cached for up to 60 seconds. A preview or download also
 uses one request. Regimex returns the analysis, result and requested HTML
 together so Trade can check their identifiers, model, time grid and digest
-before serving them. The local JSON export is available when Regimex is offline
+before serving them. It also checks the returned inference settings against
+the policy digest recorded when the job was accepted. The local JSON export is available when Regimex is offline
 or disabled.
 If completed events are edited directly in the database, restart the API before
 reading their analysis again. The simulator normally treats these runs as immutable.

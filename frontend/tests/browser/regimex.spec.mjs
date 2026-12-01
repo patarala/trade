@@ -55,6 +55,23 @@ test("a saved link still exports the run when Regimex is disabled", async ({ pag
   expect(JSON.parse(exportFile.bytes.toString("utf8")).observations.length).toBeGreaterThan(0);
 });
 
+test("a failed history page can return to the previous page", async ({ page }) => {
+  await installPeer(page);
+  const items = Array.from({ length: 10 }, (_, i) =>
+    analysis(`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`));
+  await page.route("**/regimex/analyses?*", route =>
+    new URL(route.request().url()).searchParams.get("offset") === "0"
+      ? route.fulfill({ json: { items, limit: 10, offset: 0, has_more: true } })
+      : route.fulfill({ status: 503, json: { detail: "History unavailable" } }));
+  await page.goto(link());
+  const pages = page.getByRole("navigation", { name: "История анализов" });
+  await pages.getByRole("button", { name: "Далее" }).click();
+  await expect(page.getByRole("alert")).toContainText("History unavailable");
+  await pages.getByRole("button", { name: "Назад" }).click();
+  await expect(page.getByRole("combobox", { name: "Анализ", exact: true })).toBeVisible();
+  await expect(pages.getByRole("button", { name: "Назад" })).toBeDisabled();
+});
+
 test("the ordinary monitor offers a local export with Regimex disabled or offline", async ({ page }) => {
   await installPeer(page);
   await page.setViewportSize({ width: 390, height: 844 });

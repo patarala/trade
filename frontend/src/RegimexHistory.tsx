@@ -6,6 +6,7 @@ import { Pagination } from "./Pagination";
 import { useRequest } from "./useRequest";
 
 type Props = { api: RegimexApi; selected: Analysis | null; select: (id: string) => void };
+const pageSize = 10;
 
 export function RegimexHistory(props: Props) {
   const [offset, setOffset] = useState(0);
@@ -19,7 +20,7 @@ function label(item: Analysis): string {
 
 function HistoryPage({ api, selected, select, offset, move }: Props & { offset: number; move: (offset: number) => void }) {
   const id = selected?.analysis_id;
-  const load = useCallback((signal: AbortSignal) => api.history(offset, signal), [api, offset]);
+  const load = useCallback((signal: AbortSignal) => api.history(offset, signal, pageSize), [api, offset]);
   const { data, error, refresh } = useRequest(load);
   const items = data?.items.map((item) => item.analysis_id === id ? selected! : item) ?? [];
   if (selected && !items.some((item) => item.analysis_id === id)) items.unshift(selected);
@@ -35,11 +36,11 @@ function HistoryPage({ api, selected, select, offset, move }: Props & { offset: 
         </select>
       </label> : <p className="panel-note">Сохранённых анализов пока нет.</p>}
       {!error && <button className="text-button regimex-refresh-history" onClick={refresh} type="button">Обновить историю</button>}
-      {(offset > 0 || data.has_more) && <Pagination label="История анализов"
-        page={1 + Math.floor(offset / data.limit)} pageSize={data.limit}
-        back={() => move(Math.max(0, offset - data.limit))}
-        next={() => move(offset + data.limit)} hasNext={data.has_more && offset + data.limit <= 10000} />}
       {data.has_more && offset + data.limit > 10000 && <p className="panel-note">Достигнут предел просмотра истории. Более старый анализ можно открыть по сохранённой ссылке.</p>}
     </>}
+    {(offset > 0 || data?.has_more) && <Pagination label="История анализов"
+      page={1 + Math.floor(offset / pageSize)} pageSize={pageSize}
+      back={() => move(Math.max(0, offset - pageSize))}
+      next={() => move(offset + pageSize)} hasNext={Boolean(data?.has_more) && offset + pageSize <= 10000} />}
   </div>;
 }
